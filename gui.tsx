@@ -126,6 +126,7 @@ function MemorySurface(props: MemorySurfaceProps) {
   const [topicFilter, setTopicFilter] = createSignal<string>("all");
   const [mode, setMode] = createSignal<MemoryModeFilter>("hybrid");
   const [selectedIndex, setSelectedIndex] = createSignal(0);
+  const [view, setView] = createSignal<"list" | "detail">("list");
 
   const [loading, setLoading] = createSignal(true);
   const [busyAction, setBusyAction] = createSignal(false);
@@ -480,15 +481,18 @@ function MemorySurface(props: MemorySurfaceProps) {
       }
     }
 
-    if (e.key === "ArrowDown") {
+    if (e.key === "Escape" && view() === "detail") {
       e.preventDefault();
-      const maxIdx = Math.max(0, hits().length - 1);
-      setSelectedIndex((i) => Math.min(maxIdx, i + 1));
+      setView("list");
       return;
     }
-    if (e.key === "ArrowUp") {
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex((i) => Math.max(0, i - 1));
+      const maxIdx = Math.max(0, hits().length - 1);
+      setSelectedIndex((i) => (e.key === "ArrowDown" ? Math.min(maxIdx, i + 1) : Math.max(0, i - 1)));
+      const root = e.currentTarget as HTMLElement;
+      requestAnimationFrame(() => root.querySelector(".olm-row--selected")?.scrollIntoView({ block: "nearest" }));
       return;
     }
   }
@@ -560,7 +564,7 @@ function MemorySurface(props: MemorySurfaceProps) {
 
   return (
     <div
-      class={`olm-root olm-root--${props.variant}`}
+      class={`olm-root olm-root--${props.variant}${view() === "detail" || editorMode() !== "none" ? " is-detail" : ""}`}
       onKeyDown={handleKeyDown}
     >
       <div class="olm-header">
@@ -708,6 +712,7 @@ function MemorySurface(props: MemorySurfaceProps) {
                         onClick={() => {
                           setEditorMode("none");
                           setSelectedIndex(idx());
+                          setView("detail");
                         }}
                       >
                         <div class="olm-row-top">
@@ -723,9 +728,11 @@ function MemorySurface(props: MemorySurfaceProps) {
                             <Show when={hit.entry.core}>
                               <span class="olm-badge olm-badge--core">core</span>
                             </Show>
-                            <span class="olm-badge">
-                              {entryTopicSlug(hit.entry)}
-                            </span>
+                            <Show when={!hit.entry.id.startsWith(`${entryTopicSlug(hit.entry)}-`)}>
+                              <span class="olm-badge">
+                                {entryTopicSlug(hit.entry)}
+                              </span>
+                            </Show>
                             <Show when={query().trim().length > 0 && hit.score > 0}>
                               <span class="olm-row-score">{hit.score.toFixed(2)}</span>
                             </Show>
@@ -875,6 +882,9 @@ function MemorySurface(props: MemorySurfaceProps) {
               {(hit) => (
                 <>
                   <div class="olm-detail-bar">
+                    <button type="button" class="olm-back" onClick={() => setView("list")}>
+                      ← Back
+                    </button>
                     <div class="olm-detail-heading">
                       <h3 class="olm-detail-title">
                         <Show when={hit().entry.core}>
@@ -937,27 +947,16 @@ function MemorySurface(props: MemorySurfaceProps) {
 
                   <div class="olm-scroll">
                     <div class="olm-detail-body">
-                      <div class="olm-field-grid">
-                        <div class="olm-field-card">
-                          <span class="olm-field-label">Type</span>
-                          <span class="olm-field-value">
-                            {isSessionEntry(hit().entry) ? "Session Checkpoint" : "Topic Fact"}
-                          </span>
-                        </div>
-                        <div class="olm-field-card">
-                          <span class="olm-field-label">Topic</span>
-                          <span class="olm-field-value">{entryTopicSlug(hit().entry)}</span>
-                        </div>
-                        <div class="olm-field-card">
-                          <span class="olm-field-label">Project Scope</span>
-                          <span class="olm-field-value">{hit().entry.project || "global"}</span>
-                        </div>
-                        <div class="olm-field-card">
-                          <span class="olm-field-label">Core Status</span>
-                          <span class="olm-field-value">
-                            {hit().entry.core ? "★ Pinned (Always recalled)" : "Contextual recall"}
-                          </span>
-                        </div>
+                      <div class="olm-meta-line">
+                        <span>{isSessionEntry(hit().entry) ? "Session checkpoint" : "Topic fact"}</span>
+                        <span class="olm-meta-sep">·</span>
+                        <span>{entryTopicSlug(hit().entry)}</span>
+                        <span class="olm-meta-sep">·</span>
+                        <span>{hit().entry.project || "global"}</span>
+                        <span class="olm-meta-sep">·</span>
+                        <span class={hit().entry.core ? "olm-meta-core" : ""}>
+                          {hit().entry.core ? "★ Core (always recalled)" : "Contextual recall"}
+                        </span>
                       </div>
 
                       <Show when={entryTagsList(hit().entry).length > 0}>

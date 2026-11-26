@@ -156,8 +156,8 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
 
       const customTopic = await storeMemoryFact(tmpDir, {
         topic: "deployment",
-        tags: "apache, xampp, localhost",
-        fact: "DocumentRoot maps C:/workspace directly to http://localhost/.",
+        tags: "apache, localhost, webroot",
+        fact: "DocumentRoot maps /workspace directly to http://localhost/.",
       });
       assert.equal(customTopic.id, "deployment-001");
       assert.ok(fs.existsSync(path.join(tmpDir, "topics", "deployment.md")));
@@ -340,14 +340,14 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
         id: "dec-core-001",
         tags: "core, boundary",
         core: true,
-        fact: "Always work inside C:/workspace and ask before touching external directories.",
+        fact: "Always work inside /workspace and ask before touching external directories.",
       });
 
       await storeMemoryFact(tmpDir, {
         topic: "decisions",
         id: "dec-acme-001",
         tags: "acme, cards, css",
-        project: "C:/workspace/client-projects/acme",
+        project: "/workspace/clients/acme",
         fact: "Acme equal-height cards use flex-direction column on .card-body.",
       });
 
@@ -355,18 +355,18 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
         topic: "decisions",
         id: "dec-globex-001",
         tags: "globex, events, calendar",
-        project: "C:/workspace/client-projects/globex",
-        fact: "Globex events feed uses Cascade JSON block.",
+        project: "/workspace/clients/globex",
+        fact: "Globex events feed uses a JSON endpoint.",
       });
 
-      const coreForAcme = getCoreMemories(tmpDir, "C:/workspace/client-projects/acme");
+      const coreForAcme = getCoreMemories(tmpDir, "/workspace/clients/acme");
       assert.equal(coreForAcme.length, 1);
       assert.equal(coreForAcme[0].id, "dec-core-001");
 
-      assert.equal(matchesProjectScope("acme", "C:/workspace/client-projects/acme"), true);
-      assert.equal(matchesProjectScope("acme", "C:/workspace/git/agency/clients/acme-web"), true);
-      assert.equal(matchesProjectScope("globex", "C:/workspace/client-projects/acme"), false);
-      assert.equal(matchesProjectScope("global", "C:/workspace/client-projects/acme"), true);
+      assert.equal(matchesProjectScope("acme", "/workspace/clients/acme"), true);
+      assert.equal(matchesProjectScope("acme", "/workspace/git/opencode-plugins/uacme"), true);
+      assert.equal(matchesProjectScope("globex", "/workspace/clients/acme"), false);
+      assert.equal(matchesProjectScope("global", "/workspace/clients/acme"), true);
 
       // Rule 1: Specific subfolder isolates from sibling projects
       const acmeHits = await searchMemory(
@@ -374,31 +374,31 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
         "cards calendar events",
         "hybrid",
         10,
-        { project: "C:/workspace/client-projects/acme" }
+        { project: "/workspace/clients/acme" }
       );
       const hitIds = acmeHits.map((h) => h.entry.id);
       assert.ok(hitIds.includes("dec-acme-001"));
       assert.ok(!hitIds.includes("dec-globex-001"));
 
-      // Rule 2: Umbrella root (C:/workspace) + prompt mentioning 'globex' isolates to global + globex
+      // Rule 2: Umbrella root (/workspace) + prompt mentioning 'globex' isolates to global + globex
       const umbrellaGlobexHits = await searchMemory(
         tmpDir,
         "update globex events calendar",
         "hybrid",
         10,
-        { project: "C:/workspace" }
+        { project: "/workspace" }
       );
       const umbrellaGlobexIds = umbrellaGlobexHits.map((h) => h.entry.id);
       assert.ok(umbrellaGlobexIds.includes("dec-globex-001"));
       assert.ok(!umbrellaGlobexIds.includes("dec-acme-001"));
 
-      // Rule 3: Umbrella root (C:/workspace) + prompt with NO project name allows all nested projects to compete
+      // Rule 3: Umbrella root (/workspace) + prompt with NO project name allows all nested projects to compete
       const umbrellaFallbackHits = await searchMemory(
         tmpDir,
         "equal-height cards flex-direction column",
         "hybrid",
         10,
-        { project: "C:/workspace" }
+        { project: "/workspace" }
       );
       const umbrellaFallbackIds = umbrellaFallbackHits.map((h) => h.entry.id);
       assert.ok(umbrellaFallbackIds.includes("dec-acme-001"));
@@ -459,10 +459,10 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
           "# Global Instructions",
           "",
           "## Working Boundary",
-          "- Always work inside C:/workspace and ask before touching external directories.",
+          "- Always work inside /workspace and ask before touching external directories.",
           "",
-          "## Local Page URLs (XAMPP/Apache)",
-          "- C:/workspace is Apache's DocumentRoot mapping directly to http://localhost/.",
+          "## Local Page URLs (Apache)",
+          "- /workspace is Apache's DocumentRoot mapping directly to http://localhost/.",
           "",
           "## New Code Style",
           "- Write terse, top-to-bottom vanilla JavaScript without unnecessary IIFEs.",
@@ -492,7 +492,7 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
       `);
       db.prepare(
         "INSERT INTO session_v2 (id, title, directory, time_created, time_updated, time_archived) VALUES (?, ?, ?, ?, ?, NULL)"
-      ).run("ses_test_001", "Acme Card Layout Fix", "C:/workspace/client-projects/acme", 1761500000000, 1761500500000);
+      ).run("ses_test_001", "Acme Card Layout Fix", "/workspace/clients/acme", 1761500000000, 1761500500000);
       db.prepare(
         "INSERT INTO session_message (id, session_id, type, time_created, data) VALUES (?, ?, ?, ?, ?)"
       ).run(

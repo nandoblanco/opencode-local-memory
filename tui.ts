@@ -1033,6 +1033,7 @@ function createTuiRenderer() {
           flexDirection: "row",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: 2,
           border: ["bottom"],
           borderColor: () => theme().border.base,
           paddingBottom: 0,
@@ -1041,7 +1042,7 @@ function createTuiRenderer() {
         },
         el(
           "box",
-          { flexDirection: "row", gap: 2, alignItems: "center", flexShrink: 0 },
+          { flexDirection: "row", gap: 2, alignItems: "center", flexShrink: 1, minWidth: 0 },
           el(
             "text",
             {
@@ -1056,7 +1057,8 @@ function createTuiRenderer() {
             "text",
             {
               wrapMode: "none",
-              flexShrink: 0,
+              flexShrink: 1,
+              truncate: true,
               fg: () => theme().text.muted,
             },
             () => props.context.ui.format.path(props.rootDir)
@@ -1069,7 +1071,7 @@ function createTuiRenderer() {
             flexShrink: 0,
             fg: () => theme().text.muted,
           },
-          "[↑↓] select  [^N] add  [^E] edit  [^P] pin  [^D] delete  [Esc] close"
+          "[↑↓] select  [Esc] close"
         )
       ),
 
@@ -1127,7 +1129,7 @@ function createTuiRenderer() {
               focused: () => !editorMode() && focusPane() === "search",
               maxLength: Number.POSITIVE_INFINITY,
               placeholder:
-                "Search memories (semantic + keyword, topic:name, project:slug, /regex/i)...",
+                "Search memories, topic:name, project:slug, /regex/",
               placeholderColor: () => theme().text.muted,
               textColor: () => theme().text.base,
               focusedTextColor: () => theme().text.formfield.focused,
@@ -1156,12 +1158,12 @@ function createTuiRenderer() {
             },
             () =>
               statusMsg() ||
-              `${hits().length} of ${allEntries().length} entries · 0 tokens`
+              `${hits().length} of ${allEntries().length} entries`
           )
         ),
         el(
           "box",
-          { flexDirection: "row", flexWrap: "wrap", gap: 1, alignItems: "center" },
+          { flexDirection: "row", flexWrap: "wrap", columnGap: 1, rowGap: 0, alignItems: "center" },
           Pill({
             label: () => `type:${typeFilter()}`,
             shortcut: "^t",
@@ -1253,10 +1255,13 @@ function createTuiRenderer() {
               borderColor: () => theme().border.base,
               paddingX: 1,
               flexShrink: 0,
+              gap: 2,
             },
             el(
               "text",
               {
+                wrapMode: "none",
+                flexShrink: 0,
                 fg: () => theme().text.action.primary.base,
                 attributes: TextAttributes.BOLD,
               },
@@ -1264,7 +1269,7 @@ function createTuiRenderer() {
             ),
             el(
               "text",
-              { fg: () => theme().text.muted },
+              { wrapMode: "none", flexShrink: 1, minWidth: 0, truncate: true, fg: () => theme().text.muted },
               () => `${mode()} · ${typeFilter()}`
             )
           ),
@@ -1323,6 +1328,7 @@ function createTuiRenderer() {
                         {
                           flexDirection: "row",
                           justifyContent: "space-between",
+                          gap: 1,
                           width: "100%",
                         },
                         el(
@@ -1330,6 +1336,8 @@ function createTuiRenderer() {
                           {
                             wrapMode: "none",
                             truncate: true,
+                            flexShrink: 1,
+                            minWidth: 0,
                             fg: () =>
                               isSelected()
                                 ? theme().text.action.primary.focused
@@ -1344,15 +1352,19 @@ function createTuiRenderer() {
                           "text",
                           {
                             wrapMode: "none",
+                            flexShrink: 0,
                             fg: () =>
                               isSelected()
                                 ? theme().text.action.primary.focused
                                 : theme().text.action.primary.base,
                           },
-                          () =>
-                            query().trim()
-                              ? `${item.score.toFixed(2)} · ${item.entry.file.replace(/\.md$/, "")}`
-                              : item.entry.file.replace(/\.md$/, "")
+                          () => {
+                            const topic = item.entry.file.replace(/^topics\//, "").replace(/\.md$/, "");
+                            const label = item.entry.id.startsWith(`${topic}-`) ? "" : topic;
+                            return query().trim()
+                              ? item.score.toFixed(2)
+                              : label;
+                          }
                         )
                       ),
                       el(
@@ -1406,10 +1418,13 @@ function createTuiRenderer() {
               borderColor: () => theme().border.base,
               marginBottom: 1,
               flexShrink: 0,
+              gap: 2,
             },
             el(
               "text",
               {
+                wrapMode: "none",
+                flexShrink: 0,
                 fg: () => theme().text.action.primary.base,
                 attributes: TextAttributes.BOLD,
               },
@@ -1422,7 +1437,7 @@ function createTuiRenderer() {
             ),
             el(
               "text",
-              { fg: () => theme().text.muted },
+              { wrapMode: "none", flexShrink: 1, minWidth: 0, truncate: true, fg: () => theme().text.muted },
               () =>
                 editorMode()
                   ? "[Tab] next field · [^S/Enter] save · [Esc] cancel"

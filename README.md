@@ -6,7 +6,7 @@
 
 ## OpenCode Desktop Support
 
-**Now available in OpenCode Desktop as well as the TUI.** The persistent Memory side panel lets you search stored memories, add and edit facts, pin or unpin core memories, delete entries, import history, and resync the index without a model turn. Press `Ctrl+Shift+M` to open or focus the panel, or `Ctrl+Alt+M` to toggle it. When no session is active, the manager opens in a fallback dialog.
+**Now available in OpenCode Desktop as well as the TUI.** The persistent Memory side panel (side-by-side at 640px and wider, or list-to-detail with a `Back` button in narrow panels) lets you search stored memories, add and edit facts, pin or unpin core memories, delete entries, import history, and resync the index without a model turn. Press `Ctrl+Shift+M` to open or focus the panel, or `Ctrl+Alt+M` to toggle it. When no session is active, the manager opens in a fallback dialog.
 
 One global OpenCode V2 plugin entry loads the server, TUI, and Desktop integration together. Both interfaces use the same local memory files and index; see [Installation](#installation) for setup.
 
@@ -133,11 +133,11 @@ Type filters inline in the search bar or toggle them with clickable filter pills
 
 | Syntax | Description | Example |
 | :--- | :--- | :--- |
-| `term1 term2` | Hybrid semantic (`Xenova/all-MiniLM-L6-v2`) + lexical search | `acme velocity cards` |
+| `term1 term2` | Hybrid semantic (`Xenova/all-MiniLM-L6-v2`) + lexical search | `storefront grid cards` |
 | `/pattern/i` or `re:pattern` | Regular expression match across ID, tags, fact, and file path | `/dec-01[0-9]/i` |
 | `type:topics` / `type:sessions` / `type:all` | Filter to atomic topic facts (`topics/*.md`) or session checkpoints (`sessions/*.md`) (`type:facts`, `in:topics`, `in:sessions` also work) | `type:sessions plugin` |
 | `topic:<slug>` | Filter to a specific topic file (`topics/<slug>.md`) | `topic:decisions self-contained` |
-| `project:<slug>` | Filter to a specific project scope (`global`, `cms/<client>`, `git/<repo>`, or repo name) | `project:globex calendar` |
+| `project:<slug>` | Filter to a specific project scope (`global`, `cms/<client>`, `git/<repo>`, or repo name) | `project:acme calendar` |
 | `core:true` or `is:core` | Filter to pinned core memories (`core: true`) | `is:core` |
 
 ## Keyboard Shortcuts (`/memory`)
@@ -346,6 +346,7 @@ Options can be passed in `~/.config/opencode/opencode.jsonc` and `~/.config/open
 | `minScore` | *(none)* | `0.38` | Minimum hybrid similarity score (`0.0`-`1.0`) for per-prompt auto-recall injection |
 | `topK` | *(none)* | `6` | Maximum auto-recalled facts injected per turn |
 | `dialogWidth` | `OPENCODE_MEMORY_DIALOG_WIDTH` | `"80%"` | Width of the centered `/memory` TUI modal (`"80%"` or column count like `120`; also respects `OPENCODE_DIALOG_WIDTH`) |
+| `umbrellaDirs` | `OPENCODE_MEMORY_UMBRELLA_DIRS` | `[]` | Extra parent folder names (array or comma-separated env var) treated as umbrella workspace roots alongside defaults (`git`, `clients`, `projects`, `repos`, `workspace`, `code`, `dev`, `src`) |
 
 ## License
 

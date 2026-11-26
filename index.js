@@ -44,11 +44,33 @@ function tokenizeText(text) {
     .filter(function (t) { return t.length >= 2; });
 }
 
-const UMBRELLA_DIRS = new Set([
-  "workspace", "git", "agency", "clients", "_cms", "_modules",
-  "archive-clients", "client-cms", "client-projects", "projects",
-  "opencode-plugins", "repos", "workspace", "users", "home"
-]);
+const DEFAULT_UMBRELLA_DIRS = [
+  "git", "clients", "projects", "opencode-plugins",
+  "repos", "workspace", "code", "dev", "src", "users", "home"
+];
+const EXTRA_UMBRELLA_DIRS = new Set();
+
+function registerUmbrellaDirs(list) {
+  const items = Array.isArray(list)
+    ? list
+    : String(list || "").split(",");
+  for (const item of items) {
+    const slug = slugifyScopePart(item);
+    if (slug) EXTRA_UMBRELLA_DIRS.add(slug);
+  }
+}
+
+function getUmbrellaDirs() {
+  const set = new Set(DEFAULT_UMBRELLA_DIRS);
+  for (const d of EXTRA_UMBRELLA_DIRS) set.add(d);
+  if (process.env.OPENCODE_MEMORY_UMBRELLA_DIRS) {
+    for (const part of String(process.env.OPENCODE_MEMORY_UMBRELLA_DIRS).split(",")) {
+      const slug = slugifyScopePart(part);
+      if (slug) set.add(slug);
+    }
+  }
+  return set;
+}
 
 function slugifyScopePart(str) {
   return String(str || "")
@@ -62,22 +84,27 @@ function slugifyScopePart(str) {
 function isUmbrellaProject(raw) {
   const val = String(raw || "").trim();
   if (!val || val.toLowerCase() === "global" || val.toLowerCase() === "all" || val === "*") return true;
+  const umbrella = getUmbrellaDirs();
   const norm = val.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (/(?:^|\/)(?:clients|client-cms|client-projects|projects)\/([a-z0-9._-]+)/i.test(norm)) {
+  const clientMatch = norm.match(/(?:^|\/)(?:clients|projects)\/([a-z0-9._-]+)/i);
+  if (clientMatch && !umbrella.has(slugifyScopePart(clientMatch[1]))) {
     return false;
   }
-  const gitSub = norm.match(/(?:^|\/)git\/(?:agency|opencode-plugins)\/([a-z0-9._-]+)/i);
-  if (gitSub && !UMBRELLA_DIRS.has(gitSub[1].toLowerCase())) return false;
+  const gitNested = norm.match(/(?:^|\/)git\/([a-z0-9._-]+)\/([a-z0-9._-]+)/i);
+  if (gitNested && umbrella.has(slugifyScopePart(gitNested[1])) && !umbrella.has(slugifyScopePart(gitNested[2]))) {
+    return false;
+  }
   const gitDirect = norm.match(/(?:^|\/)git\/([a-z0-9._-]+)/i);
-  if (gitDirect && !UMBRELLA_DIRS.has(gitDirect[1].toLowerCase())) return false;
+  if (gitDirect && !umbrella.has(slugifyScopePart(gitDirect[1]))) return false;
   const base = slugifyScopePart(path.posix.basename(norm) || norm);
-  return !base || UMBRELLA_DIRS.has(base);
+  return !base || umbrella.has(base);
 }
 
 function normalizeProjectScope(raw) {
   const val = String(raw || "").trim();
   if (!val || val.toLowerCase() === "global" || val === "*") return "global";
   if (val.toLowerCase() === "all") return "all";
+  const umbrella = getUmbrellaDirs();
   const norm = val.replace(/\\/g, "/").replace(/\/+$/, "");
 
   if (/^(cms|git)\/[a-z0-9-_]+$/i.test(norm)) {
@@ -85,31 +112,23 @@ function normalizeProjectScope(raw) {
     return parts[0].toLowerCase() + "/" + slugifyScopePart(parts[1]);
   }
 
-  const cmsMatch = norm.match(/(?:^|\/)(?:clients|client-cms|client-projects|projects)\/([a-z0-9._-]+)/i);
-  if (cmsMatch && !UMBRELLA_DIRS.has(cmsMatch[1].toLowerCase())) {
-    return "cms/" + slugifyScopePart(cmsMatch[1]);
+  const clientMatch = norm.match(/(?:^|\/)(?:clients|projects)\/([a-z0-9._-]+)/i);
+  if (clientMatch && !umbrella.has(slugifyScopePart(clientMatch[1]))) {
+    return "cms/" + slugifyScopePart(clientMatch[1]);
   }
 
-  const gitNested = norm.match(/(?:^|\/)git\/(?:agency|opencode-plugins)\/([a-z0-9._-]+)/i);
-  if (gitNested && !UMBRELLA_DIRS.has(gitNested[1].toLowerCase())) {
-    return "git/" + slugifyScopePart(gitNested[1]);
+  const gitNested = norm.match(/(?:^|\/)git\/([a-z0-9._-]+)\/([a-z0-9._-]+)/i);
+  if (gitNested && umbrella.has(slugifyScopePart(gitNested[1])) && !umbrella.has(slugifyScopePart(gitNested[2]))) {
+    return "git/" + slugifyScopePart(gitNested[2]);
   }
 
   const gitRepo = norm.match(/(?:^|\/)git\/([a-z0-9._-]+)/i);
-  if (gitRepo && !UMBRELLA_DIRS.has(gitRepo[1].toLowerCase())) {
+  if (gitRepo && !umbrella.has(slugifyScopePart(gitRepo[1]))) {
     return "git/" + slugifyScopePart(gitRepo[1]);
   }
 
-  const mampChild = norm.match(/(?:^|\/)workspace\/([a-z0-9._-]+)/i);
-  if (mampChild) {
-    const child = slugifyScopePart(mampChild[1]);
-    if (child && child !== "agent" && !UMBRELLA_DIRS.has(child)) {
-      return child;
-    }
-  }
-
   const base = slugifyScopePart(path.posix.basename(norm) || norm);
-  if (!base || UMBRELLA_DIRS.has(base)) return "global";
+  if (!base || umbrella.has(base)) return "global";
   return base;
 }
 
@@ -152,11 +171,12 @@ function detectProjectsFromText(text, entries) {
   if (!text) return [];
   const raw = String(text);
   const norm = raw.replace(/\\/g, "/");
+  const umbrella = getUmbrellaDirs();
   const detected = new Set();
 
   const pathPatterns = [
-    /(?:^|[\s"'`(])(?:[a-z]:)?[^\s"'`)]*?\/(?:clients|client-cms|client-projects)\/([a-z0-9._-]+)/gi,
-    /(?:^|[\s"'`(])(?:[a-z]:)?[^\s"'`)]*?\/git\/(?:agency|opencode-plugins)\/([a-z0-9._-]+)/gi,
+    /(?:^|[\s"'`(])(?:[a-z]:)?[^\s"'`)]*?\/(?:clients|projects)\/([a-z0-9._-]+)/gi,
+    /(?:^|[\s"'`(])(?:[a-z]:)?[^\s"'`)]*?\/git\/([a-z0-9._-]+)\/([a-z0-9._-]+)/gi,
     /(?:^|[\s"'`(])(?:[a-z]:)?[^\s"'`)]*?\/git\/([a-z0-9._-]+)/gi,
     /\b(?:cms|git)\/([a-z0-9._-]+)\b/gi
   ];
@@ -164,8 +184,9 @@ function detectProjectsFromText(text, entries) {
   for (const re of pathPatterns) {
     let m;
     while ((m = re.exec(norm)) !== null) {
-      const slug = slugifyScopePart(m[1]);
-      if (slug && !UMBRELLA_DIRS.has(slug)) {
+      const candidate = m[2] && umbrella.has(slugifyScopePart(m[1])) ? m[2] : m[1];
+      const slug = slugifyScopePart(candidate);
+      if (slug && !umbrella.has(slug)) {
         detected.add(slug);
       }
     }
@@ -2314,6 +2335,7 @@ function createPluginDefinition() {
     id: "opencode-local-memory",
     async setup(ctx) {
       const options = (ctx && ctx.options) || {};
+      if (options.umbrellaDirs) registerUmbrellaDirs(options.umbrellaDirs);
       const rootDir = resolveMemoryDir(options.directory);
       const minScore = Number(options.minScore || 0.38);
       const topK = Number(options.topK || 6);

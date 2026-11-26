@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1 (2026-11-26)
+
+- Replaced hardcoded workspace/client folder names in `index.js` with generic umbrella directory defaults plus configurable `umbrellaDirs` / `OPENCODE_MEMORY_UMBRELLA_DIRS`.
+
+- Desktop panel now uses a container query: list and detail sit side by side at 640px and wider, and below that the list fills the panel and a row opens the detail with a `Back` button (Escape returns to the list) (`gui.tsx`, `gui.css`).
+- Replaced the four large metadata cards in the Desktop detail view with a single meta line (type, topic, project scope, core status); detail actions wrap onto their own row under the title.
+- Desktop and TUI list rows hide the topic label when the entry id already starts with the topic name.
+- TUI `/memory` header no longer collides with the memory folder path, the filter placeholder is shorter, and the count line no longer shows the `0 tokens` label (`tui.ts`).
+- TUI `/memory` wrapped filter pills no longer leave a blank row, and pane headers stay on one line with truncating meta.
+- `package-lock.json` root version synced to the package version.
+- Desktop dialog (`Ctrl+Shift+M` with no session) now fills its height instead of leaving an empty band at the bottom (`gui.css`).
+- Desktop arrow-key navigation scrolls the selected row into view (`gui.tsx`).
+- TUI `/memory` rows with a query show only the score on the right so ids are no longer truncated (`tui.ts`).
+
 ## 1.3.0 (2026-11-17)
 
 - Removed the trailing keyboard shortcut badge (`Ctrl+Shift+M`) from the left sidebar `vertical-tabs-memories` button and added `whitespace-nowrap` so sidebar button labels do not wrap (`gui.tsx`).
