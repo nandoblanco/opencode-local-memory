@@ -38,31 +38,21 @@ This plugin started as a folder of markdown files and CLI scripts wired together
 
 ## Installation
 
-### Option 1: One-Command Install (Recommended)
+### Option 1: OpenCode Plugin CLI (Recommended)
 
-Run the built-in installer to automatically register the server and TUI plugins in `~/.config/opencode/opencode.jsonc` and `~/.config/opencode/cli.json` (preserving existing comments and settings), create `~/.config/opencode/memory`, and pre-warm the local embedding model:
-
-```sh
-npx @nandoblanco/opencode-local-memory install
-```
-
-Or specify a custom memory folder:
-
-```sh
-npx @nandoblanco/opencode-local-memory install --dir ~/my-memory
-```
-
-You can also install directly with OpenCode's native plugin CLI (because `package.json` exports both `.` and `./tui`, OpenCode loads both the server plugin and TUI popup automatically):
+Install with OpenCode's native plugin CLI. OpenCode downloads the package from npm (or GitHub) into its own cache automatically and adds one entry to `~/.config/opencode/opencode.jsonc` that loads the server hooks, agent tools, `/memory` TUI popup, and Desktop panel together (and scaffolds `~/.config/opencode/memory` automatically on first run):
 
 ```sh
 opencode plugin add @nandoblanco/opencode-local-memory
-# or directly from GitHub:
+# Auto-update on startup and every 24 hours:
+opencode plugin add @nandoblanco/opencode-local-memory@latest
+# Or install directly from GitHub:
 opencode plugin add github:nandoblanco/opencode-local-memory
 ```
 
 ### Option 2: Manual Configuration
 
-Add `@nandoblanco/opencode-local-memory` to the global `~/.config/opencode/opencode.jsonc`. OpenCode V2 loads its server, TUI, and Desktop parts from this single entry. The installer also writes `cli.json` for its TUI setup; a separate manual entry there is not required:
+Add `@nandoblanco/opencode-local-memory` to `"plugins"` in the global `~/.config/opencode/opencode.jsonc` (or project `./opencode.jsonc` / `./.opencode/opencode.jsonc`). OpenCode fetches the npm package automatically and loads its server, TUI, and Desktop parts from this single entry (no manual `npm install` or separate `cli.json` entry is required):
 
 ```jsonc
 {
@@ -80,9 +70,19 @@ Add `@nandoblanco/opencode-local-memory` to the global `~/.config/opencode/openc
 }
 ```
 
-### From a Local Directory
+### Option 3: Built-in CLI Helper (`npx`)
 
-For development, use Node.js 26.4 or newer to meet the OpenTUI dependency's declared minimum. Clone this repository, run `npm ci` and `npm run build:gui`, then run `node ./index.js install` or reference the package directory in the global `opencode.jsonc`. The root `overrides` pin patched `glob` and `minimatch` versions for this repository's development dependencies; they do not alter the OpenCode host application's dependencies:
+Run the package CLI once via `npx` to register the plugin in `~/.config/opencode/opencode.jsonc`, scaffold a custom memory folder, optionally import existing `AGENTS.md` / `opencode.db` data, and pre-warm `vectors.json`:
+
+```sh
+npx @nandoblanco/opencode-local-memory install
+# Or specify a custom memory folder:
+npx @nandoblanco/opencode-local-memory install --dir ~/my-memory
+```
+
+### Option 4: From a Local Directory
+
+For development, use Node.js 26.4 or newer to meet the OpenTUI dependency's declared minimum. Clone this repository, run `npm ci` and `npm run build:gui`, then reference the package directory in `opencode.jsonc` (or place the directory inside `~/.config/opencode/plugins/` or `.opencode/plugins/`). The root `overrides` pin patched `glob` and `minimatch` versions for this repository's development dependencies; they do not alter the OpenCode host application's dependencies:
 
 ```json
 {
@@ -295,7 +295,7 @@ Each entry in `topics/<topic>.md` uses a clean, human-editable block format:
 ## CLI Commands
 
 ```sh
-# One-command setup: updates opencode.jsonc + cli.json, scaffolds memory/, and warms vectors.json
+# Optional CLI setup: updates opencode.jsonc, scaffolds memory/, and warms vectors.json
 npx @nandoblanco/opencode-local-memory install [--dir /path/to/memory] [--import]
 
 # Import existing AGENTS.md/CLAUDE.md rules and compacted session summaries from opencode.db
@@ -322,7 +322,7 @@ npx @nandoblanco/opencode-local-memory maintain [--dir /path/to/memory] [--prune
 
 ## Configuration Options
 
-Options can be passed in `~/.config/opencode/opencode.jsonc` and `~/.config/opencode/cli.json` or via environment variables:
+Options can be passed in `~/.config/opencode/opencode.jsonc` or via environment variables:
 
 ```jsonc
 {

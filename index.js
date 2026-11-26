@@ -417,17 +417,12 @@ async function installPlugin(options) {
   const serverConfigFile = fs.existsSync(path.join(configDir, cliName + ".json")) && !fs.existsSync(path.join(configDir, cliName + ".jsonc"))
     ? path.join(configDir, cliName + ".json")
     : path.join(configDir, cliName + ".jsonc");
-  const cliConfigFile = path.join(configDir, "cli.json");
 
   const serverEntryStr = opts.directory
-    ? JSON.stringify([pkgName, { directory: opts.directory }])
-    : JSON.stringify(pkgName);
-  const cliEntryStr = opts.directory
-    ? JSON.stringify([pkgName, { directory: opts.directory }])
+    ? JSON.stringify({ package: pkgName, options: { directory: opts.directory } })
     : JSON.stringify(pkgName);
 
   const serverStatus = addPluginToJsoncFile(serverConfigFile, "https://" + cliName + ".ai/config.json", serverEntryStr, matchKey);
-  const cliStatus = addPluginToJsoncFile(cliConfigFile, "https://" + cliName + ".ai/v2/cli.json", cliEntryStr, matchKey);
 
   ensureMemoryLayout(rootDir);
   const importResult = opts.importExisting
@@ -445,8 +440,6 @@ async function installPlugin(options) {
     configDir: configDir,
     serverConfigFile: serverConfigFile,
     serverStatus: serverStatus,
-    cliConfigFile: cliConfigFile,
-    cliStatus: cliStatus,
     memoryDir: rootDir,
     importResult: importResult,
     syncResult: syncResult
@@ -2800,8 +2793,7 @@ if (isDirectRun) {
       limit: customLimit
     }).then(function (res) {
       console.log("opencode-local-memory installed:");
-      console.log("  Server config: " + res.serverConfigFile + " (" + res.serverStatus + ")");
-      console.log("  TUI config:    " + res.cliConfigFile + " (" + res.cliStatus + ")");
+      console.log("  Config file:   " + res.serverConfigFile + " (" + res.serverStatus + ")");
       console.log("  Memory folder: " + res.memoryDir);
       if (res.importResult) {
         console.log(

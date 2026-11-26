@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 (2026-11-26)
+
+- Updated `installPlugin` (`index.js`) to write only to `opencode.jsonc` using OpenCode V2 object syntax (`{ "package", "options" }`) instead of duplicating entries into `cli.json` or emitting V1 tuple syntax, and standardized `README.md` to lead with `opencode plugin add`.
+
 ## 1.3.1 (2026-11-26)
 
 - Replaced hardcoded workspace/client folder names in `index.js` with generic umbrella directory defaults plus configurable `umbrellaDirs` / `OPENCODE_MEMORY_UMBRELLA_DIRS`.

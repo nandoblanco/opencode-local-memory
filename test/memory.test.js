@@ -77,7 +77,7 @@ describe("ensureMemoryLayout & resolveMemoryDir", () => {
     assert.ok(resolved.endsWith(path.join("my-custom-memory")));
   });
 
-  it("installs plugin into opencode.jsonc and cli.json while preserving existing comments", async () => {
+  it("installs V2 plugin entry into opencode.jsonc only while preserving existing comments", async () => {
     await withTempDir(async (tmpDir) => {
       const cfgDir = path.join(tmpDir, "config");
       const memDir = path.join(tmpDir, "memory");
@@ -100,20 +100,17 @@ describe("ensureMemoryLayout & resolveMemoryDir", () => {
 
       const res = await installPlugin({ configDir: cfgDir, directory: memDir, skipSync: true });
       assert.equal(res.serverStatus, "updated");
-      assert.equal(res.cliStatus, "created");
+      assert.equal(fs.existsSync(path.join(cfgDir, "cli.json")), false);
 
       const updatedJsonc = fs.readFileSync(jsoncPath, "utf8");
       assert.ok(updatedJsonc.includes("// Keep this user comment"));
       assert.ok(updatedJsonc.includes('"opencode-local-search"'));
-      assert.ok(updatedJsonc.includes('"@nandoblanco/opencode-local-memory"'));
-
-      const cliJson = fs.readFileSync(path.join(cfgDir, "cli.json"), "utf8");
-      assert.ok(cliJson.includes('"@nandoblanco/opencode-local-memory"'));
+      assert.ok(updatedJsonc.includes('"package":"@nandoblanco/opencode-local-memory"'));
+      assert.ok(updatedJsonc.includes('"options":'));
       assert.ok(fs.existsSync(path.join(memDir, "memory.md")));
 
       const second = await installPlugin({ configDir: cfgDir, directory: memDir, skipSync: true });
       assert.equal(second.serverStatus, "already-present");
-      assert.equal(second.cliStatus, "already-present");
     });
   });
 });
@@ -429,7 +426,7 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
       await installPlugin({ configDir: cfgDir, directory: memDir });
       const rawJsonc = fs.readFileSync(jsoncPath, "utf8");
       assert.ok(rawJsonc.includes('["existing-plugin", { "a": true }], // keep comment'));
-      assert.ok(rawJsonc.includes('["@nandoblanco/opencode-local-memory"'));
+      assert.ok(rawJsonc.includes('{"package":"@nandoblanco/opencode-local-memory"'));
 
       const stored = await storeMemoryFact(memDir, {
         topic: "security",
