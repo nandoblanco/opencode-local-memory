@@ -2,7 +2,12 @@
 
 **Local-first, automatic persistent memory plugin for OpenCode**: recalls relevant facts and session summaries on every turn, stores decisions and preferences as local markdown with CPU embeddings, checkpoints session compactions, and provides a zero-token Memory Manager in the TUI and OpenCode Desktop.
 
-![opencode-local-memory TUI preview](./assets/screenshot.png)
+| OpenCode Desktop | OpenCode TUI |
+| :---: | :---: |
+| [![opencode-local-memory Desktop preview](./assets/screenshot.png)](./assets/screenshot.png) | [![opencode-local-memory TUI preview](./assets/screenshot-tui.png)](./assets/screenshot-tui.png) |
+| [View full size](./assets/screenshot.png) | [View full size](./assets/screenshot-tui.png) |
+
+*Note: Previews were rendered in headless Chromium via Playwright from the plugin's actual Desktop (`dist/gui-experimental.cjs`) and TUI (`tui.ts`) UI code using synthetic fixture data and a simulated host frame, rather than captured from a live OpenCode window or terminal.*
 
 ## OpenCode Desktop Support
 
