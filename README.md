@@ -9,6 +9,10 @@
 
 *Note: Previews were rendered in headless Chromium via Playwright from the plugin's actual Desktop (`dist/gui-experimental.cjs`) and TUI (`tui.ts`) UI code using synthetic fixture data and a simulated host frame, rather than captured from a live OpenCode window or terminal.*
 
+## Upgrading to 2.0
+
+IDs must contain only letters, numbers, underscores, and hyphens, beginning with a letter or number. Version 2 rejects unsafe IDs instead of silently sanitizing them. Supply the stored valid ID explicitly when updating a fact. `supersedes` targets must exist, be distinct, and exclude the replacement's own ID. Empty facts and ambiguous duplicate IDs are rejected without replacing originals. Audit externally edited memory with `npx @nandoblanco/opencode-local-memory audit --dir <memory-directory>` before writing again.
+
 ## OpenCode Desktop Support
 
 **Now available in OpenCode Desktop as well as the TUI.** The persistent Memory side panel (side-by-side at 640px and wider, or list-to-detail with a `Back` button in narrow panels) lets you search stored memories, add and edit facts, pin or unpin core memories, delete entries, import history, and resync the index without a model turn. Press `Ctrl+Shift+M` to open or focus the panel, or `Ctrl+Alt+M` to toggle it. When no session is active, the manager opens in a fallback dialog.
@@ -34,6 +38,7 @@ This plugin started as a folder of markdown files and CLI scripts wired together
 | Human-readable markdown source of truth | Stores atomic facts in `topics/*.md` and session checkpoints in `sessions/*.md` so every memory stays plain, editable markdown |
 | Automatic per-turn recall (`context` hook) | Before each model call, injects `core: true` pinned invariants and runs hybrid semantic + field-weighted Okapi BM25 search (`vectors.json`, with `project` scoping and umbrella-root detection) against the user's prompt |
 | Atomic fact storage & lifecycle (`memory_store`, `memory_delete`, `/memory-add`, `/memory-delete`) | Appends or updates blocks in `topics/<topic>.md`, auto-increments sequential IDs (`<prefix>-<nnn>`), prunes `supersedes` IDs, registers new topic files in `memory.md`, and writes `vectors.json` atomically |
+| Write integrity and advisory checks (`integrity.js`) | Validates replacements before mutation, reuses exact same-scope facts, serializes topic writes, warns about overlap and mutable settings, and provides a read-only `audit` CLI. Similarity warnings never merge or delete facts automatically. |
 | Automatic session checkpoints (`compaction` hook) | Captures distilled session summaries (`sessions/YYYY-MM-DD_<slug>-<NN>.md`) automatically on session compaction or via `memory_checkpoint` and indexes them into `vectors.json` |
 | Interactive `/memory` TUI modal | Wide (`80%` default, configurable via `dialogWidth`) split-pane browser with colored filter pills (`^t` type, `^g` topic, `^r` mode, `^b` import, `^l` resync), instant 0ms lexical filtering refined by local vector similarity, and full session markdown preview |
 | Zero-token history & rule import (`/memory-import`) | Imports existing `AGENTS.md` / `CLAUDE.md` rules into `topics/*.md` and compacted session summaries from `opencode.db` into `sessions/*.md` idempotently via `/memory-import`, `^b` inside `/memory`, or `npx @nandoblanco/opencode-local-memory import` |
@@ -196,9 +201,21 @@ Before each model turn, the server plugin's `ctx.session.hook("context")` handle
 When a storage trigger fires (or when you run `/memory-add` or `npx @nandoblanco/opencode-local-memory store`), `storeMemoryFact(rootDir, input)` executes an atomic write-and-embed pipeline:
 
 1. **Choosing an existing vs. new topic**: The model checks the injected `Available topics` list. If the fact matches an existing category (`preferences`, `decisions`, `environment`, `agent-behavior`), it passes that slug. If the fact belongs to a new domain (for example, `tools`, `sql`, or `frontend-css-patterns`), it passes a new kebab-case slug.
-2. **Automatic topic file creation**: Normalizes the slug via `.toLowerCase().replace(/[^a-z0-9-_]/g, "-")`. If `topics/<slug>.md` does not exist yet, the plugin creates it with a `# <Slug>` heading and appends `- \`topics/<slug>.md\` - <slug> entries` to `memory.md`.
+2. **Validated topic file creation**: Requires a topic slug containing letters, numbers, hyphens, or underscores. If `topics/<slug>.md` does not exist yet, the plugin creates it with a `# <Slug>` heading and appends its pointer to `memory.md` as part of the staged commit.
 3. **Sequential ID generation & lifecycle (`nextTopicId` & `deleteMemoryEntry`)**: Scans existing `- id: <prefix>-<nnn>` blocks in `topics/<slug>.md`, preserves the file's prefix convention (for example, `dec-016` increments to `dec-017`, while a new `tools.md` file starts at `tools-001`), and formats the new YAML-style entry block with today's `YYYY-MM-DD` date. Passing an existing `id` updates that block in place, and passing `supersedes` (or calling `deleteMemoryEntry`) removes outdated IDs from their markdown source files automatically.
-4. **Immediate vector indexing**: Embeds `fact + " " + tags` into a 384-dimensional vector and writes `vectors.json` atomically (`vectors.json.tmp.<pid>`) so the fact is searchable on the very next turn.
+4. **Immediate vector indexing**: Embeds `fact + " " + tags` into a 384-dimensional vector before replacing originals, then commits the topic/index/vector changes. Caught commit errors roll back earlier file writes. This is not a crash-proof, multi-file database transaction.
+
+#### Write integrity and advisory checks
+
+All topic storage routes, including imports, use shared validation. Empty facts, unsafe IDs, ambiguous existing IDs, unknown supersedes targets, repeated targets, and self-supersedes are rejected. IDs are no longer silently sanitized. Passing an existing valid ID still explicitly updates it. Exact facts, ignoring case and repeated whitespace, reuse an existing entry only within the same normalized project scope. A replacement that duplicates another entry is rejected rather than deleting either original.
+
+Writes and vector syncs are serialized per memory directory. A temporary `.write-lock` prevents overlapping processes from writing simultaneously; another process receives a busy error rather than waiting or stealing the lock. After an interrupted process, inspect the writer before manually clearing a stale lock. This protects participating plugin operations, not arbitrary filesystem writes.
+
+Store results include `duplicate` and `warnings`. Warnings identify possible lexical overlap with discovered instruction lines, high semantic similarity with indexed memories, and some mutable-configuration claims. They suggest reviewing keep/update/relocate/skip. They never automatically edit rules, merge similar facts, or authorize deletion. Similarity is heuristic and does not prove contradiction or duplication. Desktop/TUI callers receive warning metadata through RPC/exported results; the agent tool and JSON CLI return it directly.
+
+`ruleFiles` and `skillDirectories` configure advisory source discovery. Defaults inspect `AGENTS.md` beside the memory directory, current-project ancestors, the conventional OpenCode global rules path, and skills in `~/.agents/skills`, `~/.config/opencode/skills`, and `.opencode/skills`. Custom configured instruction paths are not automatically parsed from JSONC; supply them explicitly. No user-specific paths are built into the package.
+
+Run `npx @nandoblanco/opencode-local-memory audit --dir <memory-directory>` after external edits. It reads topic blocks and vectors, reports duplicate IDs, empty facts, missing/stale/orphan vectors, and exits nonzero on failures without changing files. When the OpenCode tool-hook API is available, completed write/edit/patch/shell tool results also receive integrity warnings. This hook detects memory integrity problems, not every policy conflict, and cannot intercept edits made outside OpenCode. No watcher, scheduled job, or semantic auto-cleaner is installed.
 
 ### 4. Session Checkpoints & History Import (`memory_checkpoint`, `compaction` Hook & `importExistingMemory`)
 
@@ -352,6 +369,8 @@ Options can be passed in `~/.config/opencode/opencode.jsonc` or via environment 
 | `topK` | *(none)* | `6` | Maximum auto-recalled facts injected per turn |
 | `dialogWidth` | `OPENCODE_MEMORY_DIALOG_WIDTH` | `"80%"` | Width of the centered `/memory` TUI modal (`"80%"` or column count like `120`; also respects `OPENCODE_DIALOG_WIDTH`) |
 | `umbrellaDirs` | `OPENCODE_MEMORY_UMBRELLA_DIRS` | `[]` | Extra parent folder names (array or comma-separated env var) treated as umbrella workspace roots alongside defaults (`git`, `clients`, `projects`, `repos`, `workspace`, `code`, `dev`, `src`) |
+| `ruleFiles` | *(none)* | `[]` | Additional absolute Markdown instruction paths for advisory overlap checks |
+| `skillDirectories` | *(none)* | Conventional user/project skill directories | Optional array replacing default skill directories for advisory overlap checks |
 
 ## License
 

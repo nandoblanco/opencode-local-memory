@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+- Breaking: `storeMemoryFact` rejects unsafe IDs instead of silently sanitizing them, and rejects invalid or ambiguous replacements. Callers must supply valid IDs and known, distinct supersedes targets.
+
+- Validate topic writes before mutation, refuse ambiguous IDs and invalid replacements, and reuse exact same-scope facts without creating duplicates.
+- Route imported facts through the same serialized commit path as CLI, RPC, agent tools, and exported storage. Stage embeddings before replacing originals and roll back source writes on commit errors.
+- Return advisory overlap and mutable-configuration warnings without automatically merging or deleting similar facts. Instruction source paths are configurable and contain no user-specific defaults.
+- Add read-only `audit` CLI and post-edit tool-hook integrity warnings, with regression tests for rejection, concurrency, embedding failure, rollback, import deduplication, and RPC/agent warning delivery.
+
 ## 1.3.3 (2026-11-26)
 
 - Refreshed `assets/screenshot.png` (OpenCode Desktop) and added `assets/screenshot-tui.png` (OpenCode TUI), embedding both side by side with full-size links and a Playwright capture note in `README.md`, and packaging `assets/screenshot-tui.png` in `package.json` `"files"`.

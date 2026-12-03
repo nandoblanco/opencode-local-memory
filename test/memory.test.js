@@ -411,7 +411,7 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
     });
   });
 
-  it("sanitizes brackets/newlines in tags & IDs and preserves tuple entries in opencode.jsonc", async () => {
+  it("rejects unsafe IDs, sanitizes tags, and preserves tuple entries in opencode.jsonc", async () => {
     await withTempDir(async (tmpDir) => {
       const memDir = path.join(tmpDir, "memory");
       const cfgDir = path.join(tmpDir, "config");
@@ -428,9 +428,14 @@ describe("storeMemoryFact, storeSessionCheckpoint, syncVectors, and searchMemory
       assert.ok(rawJsonc.includes('["existing-plugin", { "a": true }], // keep comment'));
       assert.ok(rawJsonc.includes('{"package":"@nandoblanco/opencode-local-memory"'));
 
-      const stored = await storeMemoryFact(memDir, {
+      await assert.rejects(storeMemoryFact(memDir, {
         topic: "security",
         id: "sec-[001]\ninjected",
+        fact: "Unsafe IDs must not be silently redirected.",
+      }), /Invalid memory ID/);
+      const stored = await storeMemoryFact(memDir, {
+        topic: "security",
+        id: "sec-001-injected",
         tags: "tag1], [tag2\nnewline",
         fact: "First line\nSecond line",
       });

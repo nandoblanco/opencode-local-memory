@@ -102,6 +102,8 @@ export const MemoryRpc = {
               core: { type: "boolean" },
               updated: { type: "boolean" },
               superseded: { type: "array", items: { type: "string" } },
+              duplicate: { type: "boolean" },
+              warnings: { type: "array", items: { type: "string" } },
             },
             required: ["id", "date", "file", "tags", "fact", "project", "core", "updated", "superseded"],
             additionalProperties: false,

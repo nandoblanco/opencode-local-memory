@@ -61,6 +61,8 @@ export interface MemoryRpcStoreOutput {
     core: boolean;
     updated: boolean;
     superseded: string[];
+    duplicate?: boolean;
+    warnings?: string[];
   };
 }
 

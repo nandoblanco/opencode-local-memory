@@ -7,6 +7,7 @@ import os from "node:os";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MemoryRpc } from "./rpc.js";
+import { configureIntegrity, serializeMemoryWrite, validateFactWrite, commitMemoryFiles, readInstructionSources, placementWarnings, auditMemory } from "./integrity.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -919,6 +920,10 @@ async function runSyncVectors(rootDir) {
 }
 
 async function syncVectors(rootDir) {
+  return serializeMemoryWrite(rootDir, function () { return syncVectorsUnlocked(rootDir); });
+}
+
+async function syncVectorsUnlocked(rootDir) {
   if (activeSyncPromise) {
     try {
       await activeSyncPromise;
@@ -1150,6 +1155,18 @@ function removeTopicBlockFromFile(filePath, targetId) {
 }
 
 async function deleteMemoryEntry(rootDir, idInput) {
+  return serializeMemoryWrite(rootDir, function () {
+    const entries = parseTopicEntries(rootDir);
+    const ids = new Set();
+    for (const entry of entries) {
+      if (ids.has(entry.id)) throw new Error("Ambiguous duplicate memory ID: " + entry.id);
+      ids.add(entry.id);
+    }
+    return deleteMemoryEntryUnlocked(rootDir, idInput);
+  });
+}
+
+async function deleteMemoryEntryUnlocked(rootDir, idInput) {
   if (activeSyncPromise) {
     try {
       await activeSyncPromise;
@@ -1229,6 +1246,10 @@ async function deleteMemoryEntry(rootDir, idInput) {
 }
 
 async function storeMemoryFact(rootDir, input) {
+  return serializeMemoryWrite(rootDir, function () { return storeMemoryFactUnlocked(rootDir, input); });
+}
+
+async function storeMemoryFactUnlocked(rootDir, input) {
   if (activeSyncPromise) {
     try {
       await activeSyncPromise;
@@ -1236,57 +1257,55 @@ async function storeMemoryFact(rootDir, input) {
       // Ignore background sync error
     }
   }
+  parsedFileCache.clear();
+  const current = parseTopicEntries(rootDir);
+  const validated = validateFactWrite(input, current, normalizeProjectScope);
+  const before = auditMemory(rootDir);
+  if (before.issues.some(function (issue) { return /^(Empty fact:|Duplicate memory ID:|Duplicate vector ID:|Invalid vectors.json:)/.test(issue); })) throw new Error("Repair source integrity before storing: " + before.issues.join("; "));
+  if (validated.duplicate) {
+    return Object.assign({}, validated.duplicate, { project: validated.project, core: Boolean(validated.duplicate.core), updated: false, superseded: [], duplicate: true, warnings: [] });
+  }
   ensureMemoryLayout(rootDir);
   const rawTopic = String(input.topic || "decisions").toLowerCase().replace(/[^a-z0-9-_]/g, "-");
   const topicDir = path.join(rootDir, "topics");
   const topicFile = path.join(topicDir, rawTopic + ".md");
   const indexFile = path.join(rootDir, "memory.md");
 
-  const rawId = input.id
-    ? String(input.id).replace(/[\[\]]+/g, "").replace(/[\r\n\s]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "")
-    : "";
-  const supersedesList = input.supersedes
-    ? (Array.isArray(input.supersedes) ? input.supersedes : String(input.supersedes).split(","))
-        .map(function (s) { return String(s || "").replace(/[\[\]]+/g, "").replace(/[\r\n\s]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, ""); })
-        .filter(Boolean)
-    : [];
-
-  let wasUpdated = false;
-  const supersededIds = [];
+  const rawId = validated.id;
+  const supersedesList = validated.supersedes;
+  const wasUpdated = current.some(function (entry) { return entry.id === rawId; });
+  const supersededIds = supersedesList;
+  const changes = new Map();
   const idsToRemove = new Set([rawId].concat(supersedesList).filter(Boolean));
-  if (idsToRemove.size > 0 && fs.existsSync(topicDir)) {
-    const files = fs.readdirSync(topicDir).filter(function (f) { return f.endsWith(".md"); });
-    for (const file of files) {
-      const fullPath = path.join(topicDir, file);
-      for (const targetId of idsToRemove) {
-        const removed = removeTopicBlockFromFile(fullPath, targetId);
-        if (removed !== null) {
-          if (targetId === rawId) {
-            wasUpdated = true;
-          } else if (!supersededIds.includes(targetId)) {
-            supersededIds.push(targetId);
-          }
-        }
-      }
+  for (const entry of current) {
+    if (!idsToRemove.has(entry.id)) continue;
+    const file = path.join(rootDir, entry.file);
+    const text = changes.has(file) ? changes.get(file) : fs.readFileSync(file, "utf8");
+    const blocks = text.split(/(?=^- id: )/m);
+    const next = blocks.filter(function (block) {
+      const match = block.match(/^- id:\s*(\S+)/);
+      return !match || match[1] !== entry.id;
+    }).join("");
+    changes.set(file, next);
+  }
+
+  let existingText = changes.get(topicFile);
+  if (existingText === undefined) {
+    existingText = fs.existsSync(topicFile) ? fs.readFileSync(topicFile, "utf8") : "# " + rawTopic.charAt(0).toUpperCase() + rawTopic.slice(1) + "\n";
+  }
+  if (!fs.existsSync(topicFile) && fs.existsSync(indexFile)) {
+    const idxContent = fs.readFileSync(indexFile, "utf8");
+    if (!idxContent.includes("topics/" + rawTopic + ".md") && !idxContent.includes("topics\\" + rawTopic + ".md")) {
+      changes.set(indexFile, idxContent.trimEnd() + "\n- `topics/" + rawTopic + ".md` - " + rawTopic + " entries\n");
     }
   }
 
-  let existingText = "";
-  if (fs.existsSync(topicFile)) {
-    existingText = fs.readFileSync(topicFile, "utf8");
-  } else {
-    const heading = "# " + rawTopic.charAt(0).toUpperCase() + rawTopic.slice(1) + "\n";
-    existingText = heading;
-    if (fs.existsSync(indexFile)) {
-      const idxContent = fs.readFileSync(indexFile, "utf8");
-      if (!idxContent.includes("topics/" + rawTopic + ".md") && !idxContent.includes("topics\\" + rawTopic + ".md")) {
-        const updatedIdx = idxContent.trimEnd() + "\n- `topics/" + rawTopic + ".md` - " + rawTopic + " entries\n";
-        fs.writeFileSync(indexFile, updatedIdx, "utf8");
-      }
-    }
+  let idText = existingText;
+  let id = rawId || nextTopicId(idText, rawTopic);
+  while (!rawId && current.some(function (entry) { return entry.id === id; })) {
+    idText += "\n- id: " + id + "\n";
+    id = nextTopicId(idText, rawTopic);
   }
-
-  const id = rawId || nextTopicId(existingText, rawTopic);
   const today = new Date().toISOString().split("T")[0];
   const rawTags = Array.isArray(input.tags)
     ? input.tags.map(function (t) { return String(t).trim(); }).filter(Boolean).join(", ")
@@ -1319,15 +1338,20 @@ async function storeMemoryFact(rootDir, input) {
   }
   blockLines.push("  fact: " + cleanFact, "");
 
-  fs.writeFileSync(topicFile, existingText.trimEnd() + "\n" + blockLines.join("\n"), "utf8");
-  parsedFileCache.delete(topicFile);
-
   const vec = await embedText(cleanFact + " " + tagsList);
+  const warnings = placementWarnings(cleanFact, current.filter(function (entry) { return !idsToRemove.has(entry.id); }), readInstructionSources(rootDir));
   const vecFile = path.join(rootDir, "vectors.json");
   const removeVecIds = new Set([id].concat(supersedesList));
   const entries = loadCachedVectors(rootDir).filter(function (e) {
     return !removeVecIds.has(e.id);
   });
+  for (const entry of entries) {
+    if (normalizeProjectScope(entry.project) !== projectScope || !entry.vector) continue;
+    if (dotProduct(vec, entry._vec || entry.vector) >= 0.9) {
+      warnings.push("Semantic overlap: " + entry.file + "#" + entry.id + ". Review keep/update/relocate/skip; no automatic merge.");
+      if (warnings.length >= 8) break;
+    }
+  }
   const newEntry = {
     id: id,
     date: today,
@@ -1341,7 +1365,11 @@ async function storeMemoryFact(rootDir, input) {
   prepareEntryCacheFields(newEntry);
   serializeEntryLine(newEntry);
   entries.push(newEntry);
-  writeVectorsAtomic(vecFile, serializeVectorsJson(entries));
+  const lineEnding = existingText.includes("\r\n") ? "\r\n" : "\n";
+  changes.set(topicFile, existingText.trimEnd() + lineEnding + blockLines.join(lineEnding));
+  changes.set(vecFile, serializeVectorsJson(entries));
+  commitMemoryFiles(changes);
+  for (const file of changes.keys()) parsedFileCache.delete(file);
   cachedEntries = entries;
   cachedCorpusStats = buildCorpusStats(entries);
   cachedRootDir = path.resolve(rootDir);
@@ -1354,7 +1382,9 @@ async function storeMemoryFact(rootDir, input) {
     project: projectScope,
     core: isCore,
     updated: wasUpdated,
-    superseded: supersededIds
+    superseded: supersededIds,
+    duplicate: false,
+    warnings: warnings
   });
 }
 
@@ -1665,74 +1695,15 @@ function parseAgentsMarkdownRules(filePath, projectScope, visited) {
   return rules;
 }
 
-function appendTopicFactBatch(rootDir, items) {
+async function appendTopicFactBatch(rootDir, items) {
   if (!Array.isArray(items) || items.length === 0) return { added: [], skipped: 0 };
-  ensureMemoryLayout(rootDir);
-  const existing = parseTopicEntries(rootDir);
-  const existingFacts = new Set(
-    existing.map(function (e) {
-      return String(e.fact || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    })
-  );
-
-  const byTopic = new Map();
+  const added = [];
   let skipped = 0;
   for (const item of items) {
-    const cleanFact = String(item.fact || "").replace(/\s+/g, " ").trim();
-    const normFact = cleanFact.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    if (!normFact || existingFacts.has(normFact)) {
-      skipped++;
-      continue;
-    }
-    existingFacts.add(normFact);
-    const rawTopic = String(item.topic || "preferences").toLowerCase().replace(/[^a-z0-9-_]/g, "-");
-    if (!byTopic.has(rawTopic)) byTopic.set(rawTopic, []);
-    byTopic.get(rawTopic).push(Object.assign({}, item, { topic: rawTopic, fact: cleanFact }));
+    const saved = await storeMemoryFact(rootDir, item);
+    if (saved.duplicate) skipped++;
+    else added.push(saved);
   }
-
-  const topicDir = path.join(rootDir, "topics");
-  const indexFile = path.join(rootDir, "memory.md");
-  const today = new Date().toISOString().split("T")[0];
-  const added = [];
-
-  for (const [rawTopic, list] of byTopic.entries()) {
-    const topicFile = path.join(topicDir, rawTopic + ".md");
-    let text = "";
-    if (fs.existsSync(topicFile)) {
-      text = fs.readFileSync(topicFile, "utf8");
-    } else {
-      text = "# " + rawTopic.charAt(0).toUpperCase() + rawTopic.slice(1) + "\n";
-      if (fs.existsSync(indexFile)) {
-        const idxContent = fs.readFileSync(indexFile, "utf8");
-        if (!idxContent.includes("topics/" + rawTopic + ".md")) {
-          fs.writeFileSync(indexFile, idxContent.trimEnd() + "\n- `topics/" + rawTopic + ".md` - " + rawTopic + " entries\n", "utf8");
-        }
-      }
-    }
-
-    for (const item of list) {
-      const id = nextTopicId(text, rawTopic);
-      const tagsList = String(item.tags || rawTopic).replace(/[\[\]]+/g, "").replace(/[\r\n\s]+/g, " ").trim() || rawTopic;
-      const proj = normalizeProjectScope(item.project);
-      const blockLines = [
-        "",
-        "- id: " + id,
-        "  date: " + (item.date || today),
-        "  tags: [" + tagsList + "]"
-      ];
-      if (proj !== "global") blockLines.push("  project: " + proj);
-      if (item.core) blockLines.push("  core: true");
-      blockLines.push("  fact: " + item.fact, "");
-      text = text.trimEnd() + "\n" + blockLines.join("\n");
-      added.push({ id: id, topic: rawTopic, file: "topics/" + rawTopic + ".md", fact: item.fact, project: proj });
-    }
-
-    fs.writeFileSync(topicFile, text, "utf8");
-    parsedFileCache.delete(topicFile);
-  }
-
-  cachedTopicSlugs = null;
-  cachedTopicsRootDir = "";
   return { added: added, skipped: skipped };
 }
 
@@ -2044,7 +2015,7 @@ async function importExistingMemory(rootDir, options) {
     }
   }
 
-  const factsResult = appendTopicFactBatch(rootDir, parsedRules);
+  const factsResult = await appendTopicFactBatch(rootDir, parsedRules);
   const sessionsResult = opts.includeSessions === false
     ? { dbPath: "", imported: [], skipped: 0 }
     : await importFromOpenCodeDb(rootDir, { dbPath: opts.dbPath, limit: opts.limit });
@@ -2330,6 +2301,7 @@ function createPluginDefinition() {
       const options = (ctx && ctx.options) || {};
       if (options.umbrellaDirs) registerUmbrellaDirs(options.umbrellaDirs);
       const rootDir = resolveMemoryDir(options.directory);
+      configureIntegrity(rootDir, { ruleFiles: options.ruleFiles || [], skillDirectories: options.skillDirectories });
       const minScore = Number(options.minScore || 0.38);
       const topK = Number(options.topK || 6);
       const defaultProject = (ctx && ctx.location && ctx.location.directory)
@@ -2342,6 +2314,17 @@ function createPluginDefinition() {
       });
 
       const registrations = [];
+
+      if (ctx && ctx.tool && typeof ctx.tool.hook === "function") {
+        const integrityReg = await ctx.tool.hook("execute.after", async function (event) {
+          if (event.status !== "completed" || !/(?:^|[._-])(write|edit|patch|apply_patch|shell|bash|powershell)$/.test(event.tool)) return;
+          const result = auditMemory(rootDir);
+          if (!result.ok && typeof event.result.content === "string") {
+            event.result.content += "\nMemory integrity warning (no repair performed):\n" + result.issues.slice(0, 10).join("\n") + "\nRun opencode-local-memory audit for the full report.";
+          }
+        });
+        if (integrityReg) registrations.push(integrityReg);
+      }
 
       if (ctx && ctx.rpc && typeof ctx.rpc.register === "function") {
         const rpcReg = await ctx.rpc.register(MemoryRpc, {
@@ -2362,6 +2345,8 @@ function createPluginDefinition() {
                   core: Boolean(saved.core),
                   updated: Boolean(saved.updated),
                   superseded: Array.isArray(saved.superseded) ? saved.superseded : [],
+                  duplicate: Boolean(saved.duplicate),
+                  warnings: saved.warnings,
                 },
               })
             );
@@ -2454,14 +2439,14 @@ function createPluginDefinition() {
             },
             execute: async function (input) {
               const saved = await storeMemoryFact(rootDir, input);
-              const verb = saved.updated ? "Updated" : "Stored";
+              const verb = saved.duplicate ? "Kept existing" : (saved.updated ? "Updated" : "Stored");
               const extra = [];
               if (saved.project && saved.project !== "global") extra.push("project=" + saved.project);
               if (saved.core) extra.push("core=true");
               if (saved.superseded && saved.superseded.length > 0) extra.push("superseded: " + saved.superseded.join(", "));
               const suffix = extra.length > 0 ? " (" + extra.join(", ") + ")" : "";
               return {
-                content: verb + " [" + saved.id + "] in " + saved.file + suffix + " and updated vectors.json:\n" + saved.fact
+                content: verb + " [" + saved.id + "] in " + saved.file + suffix + (saved.duplicate ? " (no write):\n" : " and updated vectors.json:\n") + saved.fact + (saved.warnings.length ? "\nWarnings:\n" + saved.warnings.join("\n") : "")
               };
             }
           });
@@ -2764,7 +2749,8 @@ export {
   maintainMemory,
   storeSessionCheckpoint,
   readSessionMarkdown,
-  executeMemoryQuery
+  executeMemoryQuery,
+  auditMemory
 };
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
@@ -2784,7 +2770,11 @@ if (isDirectRun) {
   const withImport = process.argv.includes("--import");
   const rootDir = resolveMemoryDir(customDir || undefined);
 
-  if (cmd === "install" || cmd === "init" || cmd === "setup") {
+  if (cmd === "audit") {
+    const result = auditMemory(rootDir);
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ok) process.exitCode = 1;
+  } else if (cmd === "install" || cmd === "init" || cmd === "setup") {
     installPlugin({
       directory: customDir || undefined,
       importExisting: withImport,
