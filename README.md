@@ -9,6 +9,8 @@
 
 *Note: Previews were rendered in headless Chromium via Playwright from the plugin's actual Desktop (`dist/gui-experimental.cjs`) and TUI (`tui.ts`) UI code using synthetic fixture data and a simulated host frame, rather than captured from a live OpenCode window or terminal.*
 
+> **Compatibility notice:** The legacy Electron GUI bundle is verified with OpenCode Desktop 2.4.1 through 2.4.6. OpenCode Desktop 2.6.0 and later require the `plugin.toml` Psychoscript GUI contract and do not load this legacy `.cjs` GUI bundle. The server and TUI entrypoints remain available independently.
+
 ## Upgrading to 2.0
 
 IDs must contain only letters, numbers, underscores, and hyphens, beginning with a letter or number. Version 2 rejects unsafe IDs instead of silently sanitizing them. Supply the stored valid ID explicitly when updating a fact. `supersedes` targets must exist, be distinct, and exclude the replacement's own ID. Empty facts and ambiguous duplicate IDs are rejected without replacing originals. Audit externally edited memory with `npx @nandoblanco/opencode-local-memory audit --dir <memory-directory>` before writing again.
